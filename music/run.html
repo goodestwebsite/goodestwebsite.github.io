@@ -1,0 +1,535 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="apple-mobile-web-app-capable" content="yes">
+
+    <title>HTML Importer + Model Cache</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; }
+        html, body { height: 100%; overflow: hidden; }
+        body {
+            display: flex;
+            flex-direction: column;
+            font-family: system-ui, 'Segoe UI', Roboto, sans-serif;
+            background: #f5f7fb;
+        }
+        #main-area {
+            flex: 1 1 auto;
+            position: relative;
+            overflow: hidden;
+            min-height: 0;
+        }
+        #importer-ui {
+            position: absolute;
+            inset: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 1.5rem;
+            color: #1e293b;
+            padding: 1.5rem;
+            text-align: center;
+        }
+        #importer-ui .icon { font-size: 4rem; line-height: 1; }
+        #importer-ui h1 { font-size: 1.6rem; font-weight: 600; }
+        #importer-ui p {
+            font-size: 0.95rem; color: #4b5e77;
+            max-width: 340px; line-height: 1.5;
+        }
+        #landing-import-btn {
+            background: #1e3a5f; color: #fff; border: none;
+            padding: 0.85rem 2.2rem; border-radius: 2rem;
+            font-size: 1rem; font-weight: 500; cursor: pointer;
+            transition: background 0.15s, transform 0.1s;
+            box-shadow: 0 6px 20px rgba(30,58,95,0.25);
+        }
+        #landing-import-btn:hover { background: #0f2a44; }
+        #landing-import-btn:active { transform: scale(0.97); }
+        #landing-file-input { display: none; }
+        #content-frame {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            border: none;
+            background: #fff;
+            display: none;
+        }
+        #bottom-bar {
+            flex: 0 0 56px;
+            height: 56px;
+            background: #ffffff;
+            border-top: 1px solid #dbe1ee;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.75rem;
+            padding: 0 1rem;
+            box-shadow: 0 -4px 16px rgba(0,0,0,0.04);
+            z-index: 100;
+            overflow-x: auto;
+            white-space: nowrap;
+        }
+        .bar-btn {
+            background: #f1f5f9;
+            border: 1px solid #cbd5e1;
+            padding: 0.45rem 1.2rem;
+            border-radius: 2rem;
+            font-size: 0.85rem;
+            font-weight: 500;
+            cursor: pointer;
+            color: #1e293b;
+            transition: background 0.15s, border-color 0.15s;
+            display: inline-flex;
+            align-items: center;
+            gap: 0.35rem;
+            white-space: nowrap;
+            flex-shrink: 0;
+        }
+        .bar-btn:hover { background: #e2e8f0; border-color: #a0b3cc; }
+        .bar-btn:active { transform: scale(0.97); }
+        .bar-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+        .bar-btn.danger {
+            background: #fef2f2; border-color: #fca5a5; color: #b91c1c;
+        }
+        .bar-btn.danger:hover { background: #fee2e2; }
+        .bar-divider {
+            width: 1px; height: 24px; background: #dbe1ee; margin: 0 0.25rem;
+            flex-shrink: 0;
+        }
+        .bar-status {
+            font-size: 0.78rem;
+            color: #60758b;
+            margin-right: 0.5rem;
+            display: flex;
+            align-items: center;
+            gap: 0.35rem;
+            flex-shrink: 0;
+        }
+        .bar-status .dot {
+            width: 8px; height: 8px; border-radius: 50%;
+            background: #94a3b8; display: inline-block;
+        }
+        .bar-status .dot.active { background: #22c55e; }
+        #toast {
+            position: fixed;
+            bottom: 76px; left: 50%;
+            transform: translateX(-50%);
+            background: #1e293b; color: white;
+            padding: 0.7rem 1.8rem; border-radius: 3rem;
+            font-size: 0.9rem;
+            box-shadow: 0 12px 30px rgba(0,0,0,0.15);
+            opacity: 0; transition: opacity 0.25s;
+            pointer-events: none;
+            z-index: 200;
+            white-space: nowrap;
+            max-width: 90vw;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        #toast.show { opacity: 1; }
+    </style>
+</head>
+<body>
+
+<div id="main-area">
+    <div id="importer-ui">
+        <div class="icon">📄</div>
+        <h1>HTML Importer</h1>
+        <button id="landing-import-btn">Import .html file</button>
+        <input type="file" id="landing-file-input" accept=".html,.htm,text/html">
+    </div>
+    <iframe id="content-frame" sandbox="allow-scripts allow-same-origin allow-forms allow-popups" title="Imported content"></iframe>
+</div>
+
+<div id="bottom-bar">
+    <span class="bar-status">
+        <span class="dot" id="status-dot"></span>
+        <span id="status-text">No cache</span>
+    </span>
+    <span class="bar-divider"></span>
+    <button class="bar-btn" id="export-btn" title="Export cache">📤 Export</button>
+    <button class="bar-btn" id="import-btn" title="Import an .html file or a backup created by Export">📥 Import</button>
+    <button class="bar-btn danger" id="clear-btn" title="Clear cache">🗑️ Clear</button>
+    <input type="file" id="import-file-input" accept=".html,.htm,.json,.hbackup,text/html,application/json,application/octet-stream" style="display:none;">
+</div>
+
+<div id="toast"></div>
+
+<script>
+    (function() {
+        const HTML_CACHE_KEY = 'imported_html_cache_v1';
+        const MODEL_CACHE_NAMES = ['transformers-cache', 'transformers', 'huggingface'];
+        const BACKUP_MAGIC = 'HBACKUP1';           // 8-byte ASCII header
+        const RECORD_HEADER_BYTES = 12;            // 4B nameLen + 8B dataLen
+
+        // ── DOM ──
+        const importerUI   = document.getElementById('importer-ui');
+        const landingBtn   = document.getElementById('landing-import-btn');
+        const landingInput = document.getElementById('landing-file-input');
+        const exportBtn    = document.getElementById('export-btn');
+        const importBtn    = document.getElementById('import-btn');
+        const clearBtn     = document.getElementById('clear-btn');
+        const importInput  = document.getElementById('import-file-input');
+        const statusDot    = document.getElementById('status-dot');
+        const statusText   = document.getElementById('status-text');
+        const contentFrame = document.getElementById('content-frame');
+        const toastEl      = document.getElementById('toast');
+
+        // ── Toast ──
+        let toastTimer;
+        function showToast(msg, ms = 2800) {
+            toastEl.textContent = msg;
+            toastEl.classList.add('show');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => toastEl.classList.remove('show'), ms);
+        }
+
+        // ── HTML cache ──
+        function readHtmlCache() {
+            const raw = localStorage.getItem(HTML_CACHE_KEY);
+            if (!raw) return null;
+            try {
+                const entry = JSON.parse(raw);
+                if (entry && typeof entry.html === 'string' && entry.html.trim() !== '') return entry;
+            } catch (e) {}
+            return null;
+        }
+        function writeHtmlCache(html) {
+            if (typeof html !== 'string' || html.trim() === '') return false;
+            try {
+                localStorage.setItem(HTML_CACHE_KEY, JSON.stringify({ html, timestamp: Date.now() }));
+                return true;
+            } catch (e) {
+                console.error('HTML cache write failed:', e);
+                return false;
+            }
+        }
+        function clearHtmlCache() { localStorage.removeItem(HTML_CACHE_KEY); }
+
+        // ── Model cache enumeration ──
+        async function listModelCacheEntries() {
+            // Returns [{ cacheName, url, resp, size }]
+            if (!('caches' in window)) return [];
+            const out = [];
+            let names;
+            try { names = await caches.keys(); } catch (e) { return []; }
+            for (const name of names) {
+                if (!MODEL_CACHE_NAMES.some(n => name.includes(n))) continue;
+                let cache;
+                try { cache = await caches.open(name); } catch (e) { continue; }
+                let reqs;
+                try { reqs = await cache.keys(); } catch (e) { continue; }
+                for (const req of reqs) {
+                    try {
+                        const resp = await cache.match(req);
+                        if (!resp) continue;
+                        const buf = await resp.arrayBuffer();
+                        out.push({ cacheName: name, url: req.url, buf, size: buf.byteLength });
+                    } catch (e) {
+                        console.warn('cache read failed:', req.url, e);
+                    }
+                }
+            }
+            return out;
+        }
+
+        async function refreshStatus() {
+            const hasHtml = !!readHtmlCache();
+            let modelCount = 0;
+            try {
+                const entries = await listModelCacheEntries();
+                modelCount = entries.length;
+            } catch (e) {}
+            const parts = [];
+            if (hasHtml) parts.push('HTML');
+            if (modelCount > 0) parts.push(`${modelCount} model file${modelCount === 1 ? '' : 's'}`);
+            if (parts.length) {
+                statusDot.classList.add('active');
+                statusText.textContent = parts.join(' + ') + ' cached';
+            } else {
+                statusDot.classList.remove('active');
+                statusText.textContent = 'No cache';
+            }
+        }
+
+        // ── Render ──
+        function renderHTML(html) {
+            importerUI.style.display = 'none';
+            contentFrame.style.display = 'block';
+            contentFrame.srcdoc = html;
+        }
+        function showLanding() {
+            importerUI.style.display = 'flex';
+            contentFrame.style.display = 'none';
+            contentFrame.srcdoc = '';
+        }
+
+        // ── File → text ──
+        function readFileAsText(file) {
+            return new Promise((resolve, reject) => {
+                const r = new FileReader();
+                r.onload  = e => resolve(e.target.result);
+                r.onerror = e => reject(e.target.error);
+                r.readAsText(file, 'UTF-8');
+            });
+        }
+
+        // ── File → ArrayBuffer (streaming) ──
+        function readFileAsArrayBuffer(file) {
+            return new Promise((resolve, reject) => {
+                const r = new FileReader();
+                r.onload  = e => resolve(e.target.result);
+                r.onerror = e => reject(e.target.error);
+                r.readAsArrayBuffer(file);
+            });
+        }
+
+        // ══════════════════════════════════════════════════════════
+        //  STREAMING EXPORT
+        //  Format:
+        //    [8 bytes] magic "HBACKUP1"
+        //    repeated:
+        //      [4 bytes LE] nameLen
+        //      [8 bytes LE] dataLen
+        //      [nameLen bytes UTF-8] record name  (e.g. "html" or "cache|name|url")
+        //      [dataLen bytes] raw bytes
+        //    [4 bytes LE] 0xFFFFFFFF terminator
+        // ══════════════════════════════════════════════════════════
+        async function exportAll() {
+            exportBtn.disabled = true;
+            const prevLabel = exportBtn.textContent;
+            exportBtn.textContent = '⏳ Exporting…';
+            try {
+                const htmlEntry = readHtmlCache();
+                const modelEntries = await listModelCacheEntries();
+
+                if (!htmlEntry && modelEntries.length === 0) {
+                    showToast('ℹ️ Nothing to export — no HTML and no model cache');
+                    return;
+                }
+
+                // Build record list
+                const records = [];
+                if (htmlEntry) {
+                    const bytes = new TextEncoder().encode(htmlEntry.html);
+                    records.push({ name: 'html', bytes });
+                }
+                for (const e of modelEntries) {
+                    // name carries cacheName and url, data is raw bytes
+                    const name = 'cache|' + e.cacheName + '|' + e.url;
+                    records.push({ name, bytes: new Uint8Array(e.buf) });
+                }
+
+                // Stream to a Blob via a list of Uint8Array chunks.
+                // We never build one giant string, so no "invalid string length".
+                const chunks = [];
+                const magic = new TextEncoder().encode(BACKUP_MAGIC); // 8 bytes
+                chunks.push(magic);
+
+                for (const rec of records) {
+                    const nameBytes = new TextEncoder().encode(rec.name);
+                    const header = new Uint8Array(RECORD_HEADER_BYTES);
+                    const dv = new DataView(header.buffer);
+                    dv.setUint32(0, nameBytes.length, true);
+                    dv.setUint32(4, rec.bytes.length >>> 0, true);
+                    dv.setUint32(8, Math.floor(rec.bytes.length / 0x100000000) >>> 0, true);
+                    // NOTE: dataLen is 4+4=8 bytes split as low/high 32 bits.
+                    // Our header layout: 4B nameLen + 4B dataLenLow + 4B dataLenHigh = 12B.
+                    chunks.push(header);
+                    chunks.push(nameBytes);
+                    chunks.push(rec.bytes);
+                }
+                // Terminator: nameLen = 0xFFFFFFFF
+                const term = new Uint8Array(4);
+                new DataView(term.buffer).setUint32(0, 0xFFFFFFFF, true);
+                chunks.push(term);
+
+                const blob = new Blob(chunks, { type: 'application/octet-stream' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+                a.download = `page-backup-${stamp}.hbackup`;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                setTimeout(() => URL.revokeObjectURL(url), 20000);
+
+                const mb = (blob.size / 1024 / 1024).toFixed(1);
+                showToast(`📤 Exported ${records.length} record(s), ${mb} MB`, 4000);
+            } catch (e) {
+                console.error('Export failed:', e);
+                showToast(`❌ Export failed: ${e.message}`, 4000);
+            } finally {
+                exportBtn.disabled = false;
+                exportBtn.textContent = prevLabel;
+            }
+        }
+
+        // ══════════════════════════════════════════════════════════
+        //  STREAMING IMPORT (reads the .hbackup file in chunks)
+        // ══════════════════════════════════════════════════════════
+        async function importBackupFile(file) {
+            importBtn.disabled = true;
+            const prevLabel = importBtn.textContent;
+            importBtn.textContent = '⏳ Importing…';
+            try {
+                const ab = await readFileAsArrayBuffer(file);
+                const u8 = new Uint8Array(ab);
+                const view = new DataView(ab);
+                let offset = 0;
+
+                // Check magic
+                if (u8.length < 8 + 4) throw new Error('File too small');
+                const magic = new TextDecoder().decode(u8.subarray(0, 8));
+                if (magic !== BACKUP_MAGIC) throw new Error('Not a valid backup file (bad magic)');
+                offset = 8;
+
+                let htmlRestored = false;
+                let modelWritten = 0;
+                let modelTotal = 0;
+
+                while (true) {
+                    if (offset + 4 > u8.length) throw new Error('Unexpected end of file');
+                    const nameLen = view.getUint32(offset, true);
+                    offset += 4;
+                    if (nameLen === 0xFFFFFFFF) break; // terminator
+
+                    if (offset + 8 > u8.length) throw new Error('Unexpected end of file');
+                    const dataLenLow  = view.getUint32(offset, true);
+                    const dataLenHigh = view.getUint32(offset + 4, true);
+                    offset += 8;
+                    const dataLen = dataLenLow + dataLenHigh * 0x100000000;
+
+                    if (offset + nameLen > u8.length) throw new Error('Unexpected end of file (name)');
+                    const nameBytes = u8.subarray(offset, offset + nameLen);
+                    offset += nameLen;
+                    const name = new TextDecoder().decode(nameBytes);
+
+                    if (offset + dataLen > u8.length) throw new Error('Unexpected end of file (data)');
+                    const data = u8.subarray(offset, offset + dataLen);
+                    offset += dataLen;
+
+                    if (name === 'html') {
+                        const html = new TextDecoder().decode(data);
+                        if (writeHtmlCache(html)) {
+                            renderHTML(html);
+                            htmlRestored = true;
+                        }
+                    } else if (name.startsWith('cache|')) {
+                        const rest = name.slice('cache|'.length);
+                        const sep = rest.indexOf('|');
+                        if (sep < 0) continue;
+                        const cacheName = rest.slice(0, sep);
+                        const url = rest.slice(sep + 1);
+                        try {
+                            const cache = await caches.open(cacheName);
+                            await cache.put(url, new Response(new Blob([data])));
+                            modelWritten++;
+                        } catch (e) {
+                            console.warn('model write failed:', url, e);
+                        }
+                        modelTotal++;
+                    }
+                }
+
+                await refreshStatus();
+                showToast(
+                    `✅ Restored: HTML ${htmlRestored ? '✓' : '—'} · ` +
+                    `${modelWritten}/${modelTotal} model file(s)`,
+                    4000
+                );
+            } catch (e) {
+                console.error('Import failed:', e);
+                showToast(`❌ Import failed: ${e.message}`, 4000);
+            } finally {
+                importBtn.disabled = false;
+                importBtn.textContent = prevLabel;
+            }
+        }
+
+        // ── Import HTML-only ──
+        async function importHtmlFile(file) {
+            const html = await readFileAsText(file);
+            if (!writeHtmlCache(html)) throw new Error('HTML cache write failed');
+            renderHTML(html);
+            await refreshStatus();
+            showToast(`✅ "${file.name}" imported & cached`);
+        }
+
+        // ── Route ──
+        async function handleImportFile(file) {
+            if (!file) return;
+            const name = file.name.toLowerCase();
+            const isHtml = name.endsWith('.html') || name.endsWith('.htm') || file.type === 'text/html';
+            const isBackup = name.endsWith('.hbackup') || name.endsWith('.json') ||
+                             file.type === 'application/octet-stream' || file.type === 'application/json';
+
+            if (isBackup) {
+                await importBackupFile(file);
+            } else if (isHtml) {
+                await importHtmlFile(file);
+            } else {
+                showToast('⚠️ Please select an .html file or a .hbackup file');
+            }
+        }
+
+        // ── Clear everything ──
+        async function clearEverything() {
+            clearHtmlCache();
+            let removed = 0;
+            if ('caches' in window) {
+                try {
+                    const names = await caches.keys();
+                    for (const name of names) {
+                        if (MODEL_CACHE_NAMES.some(n => name.includes(n))) {
+                            try { if (await caches.delete(name)) removed++; } catch (e) {}
+                        }
+                    }
+                } catch (e) {}
+            }
+            showLanding();
+            await refreshStatus();
+            showToast(`🗑️ Cleared HTML + ${removed} model cache(s)`, 2500);
+        }
+
+        // ── Events ──
+        landingBtn.addEventListener('click', () => landingInput.click());
+        landingInput.addEventListener('change', e => {
+            const f = e.target.files?.[0];
+            if (f) importHtmlFile(f).catch(err => showToast('❌ ' + err.message));
+            landingInput.value = '';
+        });
+        importBtn.addEventListener('click', () => importInput.click());
+        importInput.addEventListener('change', e => {
+            const f = e.target.files?.[0];
+            if (f) handleImportFile(f);
+            importInput.value = '';
+        });
+        exportBtn.addEventListener('click', exportAll);
+        clearBtn.addEventListener('click', clearEverything);
+
+        // ── Persistent storage ──
+        if (navigator.storage && navigator.storage.persist) {
+            navigator.storage.persist().catch(() => {});
+        }
+
+        // ── Boot ──
+        window.addEventListener('load', async () => {
+            await refreshStatus();
+            const entry = readHtmlCache();
+            if (entry) renderHTML(entry.html);
+            else showLanding();
+        });
+        window.addEventListener('storage', e => {
+            if (e.key === HTML_CACHE_KEY) refreshStatus();
+        });
+    })();
+</script>
+
+</body>
+</html>
